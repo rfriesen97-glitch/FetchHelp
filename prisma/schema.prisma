@@ -1,0 +1,277 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  phone         String?
+  role          UserRole  @default(CUSTOMER)
+  image         String?
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Auth
+  accounts Account[]
+  sessions Session[]
+
+  // Profile data
+  location     String?
+  bio          String?
+  hourlyRate   Float?
+  workRadius   Int?       // in miles for workers
+  categories   String[]   // JSON array of category IDs
+  portfolioImages String[] // URLs to portfolio images
+  identityDoc  String?    // URL to identity document
+  
+  // Reputation
+  reliabilityScore Float @default(0)
+  totalReviews     Int   @default(0)
+  averageRating    Float @default(0)
+  
+  // Jobs and bids
+  postedJobs Job[] @relation("JobPoster")
+  bids       Bid[]
+  contracts  Contract[]
+  
+  // Reviews
+  reviewsGiven    Review[] @relation("ReviewGiver")
+  reviewsReceived Review[] @relation("ReviewReceiver")
+  
+  // Messages
+  sentMessages     Message[] @relation("MessageSender")
+  receivedMessages Message[] @relation("MessageReceiver")
+  
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+model Category {
+  id          String @id @default(cuid())
+  name        String
+  slug        String @unique
+  description String?
+  icon        String?
+  parentId    String?
+  parent      Category? @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  jobs        Job[]
+  createdAt   DateTime @default(now())
+  
+  @@map("categories")
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  title       String
+  description String
+  budget      Float?
+  budgetType  BudgetType @default(FIXED)
+  location    String?
+  address     String?
+  isRemote    Boolean   @default(false)
+  desiredDate DateTime?
+  images      String[]  // URLs to job images
+  status      JobStatus @default(OPEN)
+  visibility  JobVisibility @default(PUBLIC)
+  
+  // Relationships
+  posterId    String
+  poster      User     @relation("JobPoster", fields: [posterId], references: [id])
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  
+  bids        Bid[]
+  contract    Contract?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("jobs")
+}
+
+model Bid {
+  id          String    @id @default(cuid())
+  amount      Float
+  estimatedHours Float?
+  message     String?
+  earliestStart DateTime?
+  attachments String[]  // URLs to attachments
+  status      BidStatus @default(PENDING)
+  
+  // Relationships
+  jobId       String
+  job         Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  bidderId    String
+  bidder      User @relation(fields: [bidderId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@unique([jobId, bidderId])
+  @@map("bids")
+}
+
+model Contract {
+  id          String         @id @default(cuid())
+  totalAmount Float
+  terms       String?
+  status      ContractStatus @default(AWARDED)
+  
+  // Relationships
+  jobId       String  @unique
+  job         Job     @relation(fields: [jobId], references: [id])
+  workerId    String
+  worker      User    @relation(fields: [workerId], references: [id])
+  
+  // Completion
+  completedAt DateTime?
+  customerApproved Boolean @default(false)
+  workerCompleted  Boolean @default(false)
+  
+  // Reviews
+  reviews     Review[]
+  messages    Message[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("contracts")
+}
+
+model Review {
+  id          String @id @default(cuid())
+  rating      Int    // 1-5 stars
+  comment     String?
+  images      String[] // URLs to review images
+  
+  // Relationships
+  contractId  String
+  contract    Contract @relation(fields: [contractId], references: [id])
+  giverId     String
+  giver       User     @relation("ReviewGiver", fields: [giverId], references: [id])
+  receiverId  String
+  receiver    User     @relation("ReviewReceiver", fields: [receiverId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  
+  @@unique([contractId, giverId])
+  @@map("reviews")
+}
+
+model Message {
+  id         String      @id @default(cuid())
+  content    String
+  type       MessageType @default(TEXT)
+  attachments String[]   // URLs to attachments
+  readAt     DateTime?
+  
+  // Relationships
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id])
+  senderId   String
+  sender     User     @relation("MessageSender", fields: [senderId], references: [id])
+  receiverId String
+  receiver   User     @relation("MessageReceiver", fields: [receiverId], references: [id])
+  
+  createdAt  DateTime @default(now())
+  
+  @@map("messages")
+}
+
+// Enums
+enum UserRole {
+  CUSTOMER
+  WORKER
+  ADMIN
+}
+
+enum BudgetType {
+  FIXED
+  HOURLY
+}
+
+enum JobStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum JobVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum BidStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ContractStatus {
+  AWARDED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  SYSTEM
+}
